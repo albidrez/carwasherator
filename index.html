@@ -28,7 +28,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <script defer src="./cesium/Cesium.js"></script>
 </head>
 <body>
-<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.1</span></header>
+<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.2</span></header>
 <main>
 <aside>
 <label for="lot">Historical parcel scenario</label>
@@ -44,6 +44,11 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <label for="rotation">Scooch the wash's orientation</label><input id="rotation" type="range" min="0" max="359" value="0">
 <div class="controls"><button id="turnL">↶ 15°</button><button id="turnR">↷ 15°</button><button id="nUp">↑</button><button id="nLeft">←</button><button id="nDown">↓</button><button id="nRight">→</button></div>
 <div class="small">Drag any colored module in the 2D plan. Arrow buttons nudge the building 5 feet.</div>
+<label>Iron Mountain · 2023 marketing layout</label>
+<label class="check"><input id="ironOverlay" type="checkbox" checked> Show six-lot overlay</label>
+<div class="controls"><button id="calibrateIron">Align overlay on map</button><button id="clearIron">Clear alignment</button></div>
+<label for="ironOpacity">Overlay opacity</label><input id="ironOpacity" type="range" min="0" max="100" value="35">
+<div class="small">Align northwest and southeast corners of the entire six-lot retail block (north of Champion Drive, west of CR 17). Historical diagram, not legal boundaries.</div>
 <label>Optional site features</label>
 <label class="check"><input id="food" type="checkbox" checked> Food truck court</label>
 <label class="check"><input id="dog" type="checkbox" checked> Tiny fenced dog park</label>
@@ -121,7 +126,15 @@ function anchored(){return $("lat").value!==""&&$("lon").value!==""&&Math.abs(va
 function coord(x,y){const la=val("lat"),lo=val("lon"),dx=x-val("w")/2,dy=y-val("d")/2;return [lo+dx*.3048/(111320*Math.cos(la*Math.PI/180)),la-dy*.3048/111320]}
 function features(){const w=val("w"),d=val("d"),all=[{id:"parcel",name:"Concept parcel",h:0,points:[[0,0],[w,0],[w,d],[0,d]]},...active().map(m=>({id:m.id,name:m.name,h:m.h,points:boxPoints(m)}))];
 return all.map(m=>{const ring=m.points.map(p=>coord(p[0],p[1]));ring.push(ring[0]);return {type:"Feature",properties:{name:m.name,kind:m.id,height_ft:m.h,conceptual:true},geometry:{type:"Polygon",coordinates:[ring]}}})}
-function renderEntities(){if(!viewer)return;viewer.entities.removeAll();if(!anchored())return;
+let ironBounds=null,ironPick=0,ironFirst=null;
+try{const b=JSON.parse(localStorage.getItem("cwa-iron-bounds")||"null");if(b&&[b.w,b.e,b.n,b.s].every(Number.isFinite)&&b.w<b.e&&b.s<b.n)ironBounds=b}catch(e){}
+const ironLots=[{n:6,a:1.72,b:[0,0,.46,.49]},{n:1,a:1.80,b:[.50,0,1,.49]},{n:5,a:1.01,b:[0,.51,.46,.76]},{n:2,a:.99,b:[.50,.51,1,.75]},{n:4,a:.72,b:[0,.76,.46,1]},{n:3,a:.83,b:[.50,.75,1,1]}];
+function renderIron(){if(!ironBounds||!$("ironOverlay").checked)return;const b=ironBounds,opacity=val("ironOpacity")/100,point=(x,y)=>[b.w+(b.e-b.w)*x,b.n-(b.n-b.s)*y];for(const l of ironLots){const [x,y,X,Y]=l.b,coords=[point(x,y),point(X,y),point(X,Y),point(x,Y)].flat(),center=point((x+X)/2,(y+Y)/2);
+viewer.entities.add({name:"Marketing lot "+l.n,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(coords),material:Cesium.Color.GOLD.withAlpha(opacity),outline:true,outlineColor:Cesium.Color.GOLD,height:.15},position:Cesium.Cartesian3.fromDegrees(...center,2),label:{text:"LOT "+l.n+"\n"+l.a.toFixed(2)+" ac",font:"bold 15px sans-serif",fillColor:Cesium.Color.WHITE,outlineColor:Cesium.Color.BLACK,outlineWidth:3,style:Cesium.LabelStyle.FILL_AND_OUTLINE,disableDepthTestDistance:Number.POSITIVE_INFINITY}})}}
+$("ironOverlay").onchange=()=>renderEntities();$("ironOpacity").oninput=()=>renderEntities();
+$("calibrateIron").onclick=async()=>{await loadGlobe();if(!viewer)return;picking=false;ironPick=1;$("status").textContent="Alignment 1 of 2: click the NORTHWEST corner of the entire six-lot block."};
+$("clearIron").onclick=()=>{ironBounds=null;ironPick=0;try{localStorage.removeItem("cwa-iron-bounds")}catch(e){}renderEntities();$("status").textContent="Iron Mountain alignment cleared."};
+function renderEntities(){if(!viewer)return;viewer.entities.removeAll();renderIron();if(!anchored())return;
 for(const f of features()){const p=f.properties,positions=f.geometry.coordinates[0].slice(0,-1).flat(),cl=Cesium.Color.fromCssColorString(colors[p.kind]||"#ddc78e");const options={name:p.name,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(positions),material:cl.withAlpha(p.kind==="parcel"?.2:.82),outline:true,outlineColor:Cesium.Color.WHITE}};
 if(p.height_ft>0){options.polygon.extrudedHeight=p.height_ft*.3048;options.polygon.height=0}viewer.entities.add(options)}}
 function flyToSite(useAnchor=false){if(!viewer)return;const s=useAnchor&&anchored()?{lon:val("lon"),lat:val("lat"),alt:550}:sites[$("site").value]|| (anchored()?{lon:val("lon"),lat:val("lat"),alt:850}:null);if(!s){$("status").textContent="Pick a custom location first.";return}viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(s.lon,s.lat,s.alt),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0},duration:1.4})}
@@ -141,14 +154,15 @@ labelImagery=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImage
 applyMapStyle();
 viewer.scene.globe.baseColor=Cesium.Color.DARKSLATEGRAY;viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(-104.87,40.44,16000),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0}});
 viewer.scene.renderError.addEventListener((scene,error)=>{$("status").textContent="Cesium render error: "+(error.message||String(error))});
-viewer.screenSpaceEventHandler.setInputAction(ev=>{if(!picking)return;const c=viewer.camera.pickEllipsoid(ev.position,viewer.scene.globe.ellipsoid);if(!c)return;const p=Cesium.Cartographic.fromCartesian(c);
+viewer.screenSpaceEventHandler.setInputAction(ev=>{if(!picking&&!ironPick)return;const c=viewer.camera.pickEllipsoid(ev.position,viewer.scene.globe.ellipsoid);if(!c)return;const p=Cesium.Cartographic.fromCartesian(c);
+if(ironPick){const q={lat:Cesium.Math.toDegrees(p.latitude),lon:Cesium.Math.toDegrees(p.longitude)};if(ironPick===1){ironFirst=q;ironPick=2;$("status").textContent="Alignment 2 of 2: click the SOUTHEAST corner of the six-lot block, at Champion Drive / CR 17.";return}if(q.lon<=ironFirst.lon||q.lat>=ironFirst.lat){$("status").textContent="Second corner must be southeast of the first. Try again.";return}ironBounds={w:ironFirst.lon,e:q.lon,n:ironFirst.lat,s:q.lat};ironPick=0;try{localStorage.setItem("cwa-iron-bounds",JSON.stringify(ironBounds))}catch(e){}$("ironOverlay").checked=true;renderEntities();$("status").textContent="Historical six-lot diagram aligned and saved locally. Boundaries are schematic, not surveyed.";return}
 $("lat").value=Cesium.Math.toDegrees(p.latitude).toFixed(7);$("lon").value=Cesium.Math.toDegrees(p.longitude).toFixed(7);picking=false;draw();flyToSite(true);$("status").textContent="Anchor selected. Shapes are conceptual until parcel geometry is imported."},Cesium.ScreenSpaceEventType.LEFT_CLICK);
 renderEntities();viewer.resize();flyToSite();$("status").textContent="Map loaded. Choose a saved site, then Pick location to place the concept. Presets locate the vicinity, not surveyed parcel centers.";
 }catch(e){$("status").textContent="Globe startup error: "+(e&&e.message?e.message:String(e));console.error(e);setPlanMode()}finally{loading=false}}
 function setPlanMode(){mode="two";$("two").classList.add("on");$("three").classList.remove("on");$("plan").style.display="block";$("globe").style.display="none"}
 $("two").onclick=setPlanMode;$("three").onclick=loadGlobe;
 $("fly").onclick=async()=>{await loadGlobe();flyToSite()};
-$("pick").onclick=async()=>{await loadGlobe();if(viewer){picking=true;$("status").textContent="Click the center of your target parcel on the aerial globe."}};
+$("pick").onclick=async()=>{await loadGlobe();if(viewer){ironPick=0;picking=true;$("status").textContent="Click the center of your target parcel on the aerial globe."}};
 $("save").onclick=()=>{if(!anchored()){alert("First pick a location on the globe, or enter an anchor latitude and longitude.");return}
 const data=JSON.stringify({type:"FeatureCollection",features:features()},null,2),link=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type:"application/geo+json"}));link.href=url;link.download="carwasherator-concept.geojson";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 startLayout();
