@@ -28,7 +28,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <script defer src="./cesium/Cesium.js"></script>
 </head>
 <body>
-<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5</span></header>
+<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.1</span></header>
 <main>
 <aside>
 <label for="lot">Historical parcel scenario</label>
@@ -58,13 +58,13 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <div class="controls">
 <button class="on" id="two">2D concept</button>
 <button id="three">3D aerial globe</button>
-<button id="fly">Find Windsor</button>
+<select id="site" aria-label="Saved site" style="width:auto"><option value="iron">Iron Mountain · US 34 / CR 17</option><option value="farm">Farmer’s Corner · Crossroads</option><option value="castle" disabled>Castle Rock · awaiting location</option><option value="custom">Custom site</option></select><button id="fly">Fly to site</button><button id="saveSite">Save custom site</button><select id="mapStyle" aria-label="Map style" style="width:auto"><option value="hybrid">Satellite + labels</option><option value="sat">Satellite</option><option value="street">Street map</option></select>
 <button id="pick">Pick location on globe</button>
 </div>
 <div id="status" class="status">Start with the 2D concept. Switch to 3D aerial, then click Pick location to align the concept with a real site.</div>
 <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="Interactive conceptual car wash site plan"></svg>
 <div id="globe" aria-label="Cesium 3D aerial map"></div>
-<div class="footer">3D map uses open-source CesiumJS and an Esri aerial imagery service. The concept anchor is chosen by you; no parcel georeferencing is presumed. Internet required for imagery.</div>
+<div class="footer">3D map uses open-source CesiumJS and Esri aerial, street and transportation layers. Saved site coordinates are approximate navigation targets. The concept anchor is chosen by you; no parcel georeferencing is presumed. Internet required for imagery.</div>
 </section>
 </main>
 <script>
@@ -72,7 +72,9 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 "use strict";
 const $=id=>document.getElementById(id),val=id=>Number($(id).value),NS="http://www.w3.org/2000/svg";
 const colors={parcel:"#4a604f",building:"#ad7e56",queue:"#718b9b",vacuum:"#49879a",food:"#c49b57",dog:"#779c65",golf:"#8a76af",parking:"#7a838b"};
-let modules=[],drag=null,viewer=null,loading=false,picking=false,mode="two";
+let modules=[],drag=null,viewer=null,loading=false,picking=false,mode="two",baseImagery,streetImagery,labelImagery;
+const sites={iron:{lat:40.409,lon:-104.908,alt:1700,name:"Iron Mountain vicinity"},farm:{lat:40.438,lon:-104.905,alt:1100,name:"Farmer’s Corner vicinity"}};
+try{const saved=JSON.parse(localStorage.getItem("cwa-custom-site")||"null");if(saved&&Number.isFinite(saved.lat)&&Number.isFinite(saved.lon))sites.custom=saved}catch(e){}
 function clamp(x,a,b){return Math.min(b,Math.max(a,x))}
 function startLayout(){let w=val("w"),d=val("d");modules=[
 {id:"building",name:"Car & Critter Wash",x:w*.49,y:d*.56,w:124,d:55,h:26},
@@ -122,19 +124,26 @@ return all.map(m=>{const ring=m.points.map(p=>coord(p[0],p[1]));ring.push(ring[0
 function renderEntities(){if(!viewer)return;viewer.entities.removeAll();if(!anchored())return;
 for(const f of features()){const p=f.properties,positions=f.geometry.coordinates[0].slice(0,-1).flat(),cl=Cesium.Color.fromCssColorString(colors[p.kind]||"#ddc78e");const options={name:p.name,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(positions),material:cl.withAlpha(p.kind==="parcel"?.2:.82),outline:true,outlineColor:Cesium.Color.WHITE}};
 if(p.height_ft>0){options.polygon.extrudedHeight=p.height_ft*.3048;options.polygon.height=0}viewer.entities.add(options)}}
-function flyToSite(){if(!viewer)return;viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(anchored()?val("lon"):-104.87,anchored()?val("lat"):40.44,anchored()?550:14000),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0},duration:1.4})}
+function flyToSite(useAnchor=false){if(!viewer)return;const s=useAnchor&&anchored()?{lon:val("lon"),lat:val("lat"),alt:550}:sites[$("site").value]|| (anchored()?{lon:val("lon"),lat:val("lat"),alt:850}:null);if(!s){$("status").textContent="Pick a custom location first.";return}viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(s.lon,s.lat,s.alt),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0},duration:1.4})}
+function applyMapStyle(){if(!viewer||!baseImagery)return;const style=$("mapStyle").value;baseImagery.show=style!=="street";streetImagery.show=style==="street";labelImagery.show=style==="hybrid";viewer.scene.requestRender()}
+$("mapStyle").onchange=applyMapStyle;
+$("site").onchange=async()=>{await loadGlobe();flyToSite()};
+$("saveSite").onclick=()=>{if(!anchored()){ $("status").textContent="Pick a location before saving a custom site.";return }sites.custom={lat:val("lat"),lon:val("lon"),alt:850,name:"Custom site"};try{localStorage.setItem("cwa-custom-site",JSON.stringify(sites.custom));$("status").textContent="Custom site saved on this browser."}catch(e){$("status").textContent="Custom site saved for this session only."}$("site").value="custom";flyToSite()};
 async function loadGlobe(){mode="three";$("two").classList.remove("on");$("three").classList.add("on");$("plan").style.display="none";$("globe").style.display="block";
 if(viewer){viewer.resize();viewer.scene.requestRender();renderEntities();return}
 if(loading)return;loading=true;$("status").textContent="Starting Cesium…";
 try{if(!window.Cesium)throw Error("Cesium library not loaded. Check network and refresh.");
 viewer=new Cesium.Viewer("globe",{baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,animation:false,timeline:false,sceneModePicker:true,infoBox:false,selectionIndicator:false,terrainProvider:new Cesium.EllipsoidTerrainProvider()});
 const imagery=new Cesium.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",maximumLevel:18,credit:"Esri World Imagery and contributors"});
-viewer.imageryLayers.addImageryProvider(imagery);
+baseImagery=viewer.imageryLayers.addImageryProvider(imagery);
+streetImagery=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",maximumLevel:19,credit:"Esri World Street Map and contributors"}));
+labelImagery=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",maximumLevel:19,credit:"Esri World Transportation and contributors"}));
+applyMapStyle();
 viewer.scene.globe.baseColor=Cesium.Color.DARKSLATEGRAY;viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(-104.87,40.44,16000),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0}});
 viewer.scene.renderError.addEventListener((scene,error)=>{$("status").textContent="Cesium render error: "+(error.message||String(error))});
 viewer.screenSpaceEventHandler.setInputAction(ev=>{if(!picking)return;const c=viewer.camera.pickEllipsoid(ev.position,viewer.scene.globe.ellipsoid);if(!c)return;const p=Cesium.Cartographic.fromCartesian(c);
-$("lat").value=Cesium.Math.toDegrees(p.latitude).toFixed(7);$("lon").value=Cesium.Math.toDegrees(p.longitude).toFixed(7);picking=false;draw();flyToSite();$("status").textContent="Anchor selected. Shapes are conceptual until parcel geometry is imported."},Cesium.ScreenSpaceEventType.LEFT_CLICK);
-renderEntities();viewer.resize();flyToSite();$("status").textContent="Aerial globe loaded. Navigate near US 34 / County Road 17 and click Pick location to position the concept.";
+$("lat").value=Cesium.Math.toDegrees(p.latitude).toFixed(7);$("lon").value=Cesium.Math.toDegrees(p.longitude).toFixed(7);picking=false;draw();flyToSite(true);$("status").textContent="Anchor selected. Shapes are conceptual until parcel geometry is imported."},Cesium.ScreenSpaceEventType.LEFT_CLICK);
+renderEntities();viewer.resize();flyToSite();$("status").textContent="Map loaded. Choose a saved site, then Pick location to place the concept. Presets locate the vicinity, not surveyed parcel centers.";
 }catch(e){$("status").textContent="Globe startup error: "+(e&&e.message?e.message:String(e));console.error(e);setPlanMode()}finally{loading=false}}
 function setPlanMode(){mode="two";$("two").classList.add("on");$("three").classList.remove("on");$("plan").style.display="block";$("globe").style.display="none"}
 $("two").onclick=setPlanMode;$("three").onclick=loadGlobe;
