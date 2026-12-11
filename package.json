@@ -1,0 +1,12 @@
+{
+  "name": "carwasherator",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Barnyard Bubbles conceptual car wash site planner",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "cesium": "1.127.0"
+  }
+}
