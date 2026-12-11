@@ -28,7 +28,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <script defer src="./cesium/Cesium.js"></script>
 </head>
 <body>
-<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.2</span></header>
+<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.3</span></header>
 <main>
 <aside>
 <label for="lot">Historical parcel scenario</label>
@@ -46,7 +46,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <div class="small">Drag any colored module in the 2D plan. Arrow buttons nudge the building 5 feet.</div>
 <label>Iron Mountain · 2023 marketing layout</label>
 <label class="check"><input id="ironOverlay" type="checkbox" checked> Show six-lot overlay</label>
-<div class="controls"><button id="calibrateIron">Align overlay on map</button><button id="clearIron">Clear alignment</button></div>
+<div class="controls"><button id="calibrateIron">Align overlay on map</button><button id="clearIron">Clear alignment</button><button id="placeIron">Place wash on Lot 1</button></div>
 <label for="ironOpacity">Overlay opacity</label><input id="ironOpacity" type="range" min="0" max="100" value="35">
 <div class="small">Align northwest and southeast corners of the entire six-lot retail block (north of Champion Drive, west of CR 17). Historical diagram, not legal boundaries.</div>
 <label>Optional site features</label>
@@ -134,6 +134,7 @@ viewer.entities.add({name:"Marketing lot "+l.n,polygon:{hierarchy:Cesium.Cartesi
 $("ironOverlay").onchange=()=>renderEntities();$("ironOpacity").oninput=()=>renderEntities();
 $("calibrateIron").onclick=async()=>{await loadGlobe();if(!viewer)return;picking=false;ironPick=1;$("status").textContent="Alignment 1 of 2: click the NORTHWEST corner of the entire six-lot block."};
 $("clearIron").onclick=()=>{ironBounds=null;ironPick=0;try{localStorage.removeItem("cwa-iron-bounds")}catch(e){}renderEntities();$("status").textContent="Iron Mountain alignment cleared."};
+$("placeIron").onclick=async()=>{await loadGlobe();if(!viewer)return;if(!ironBounds){$("calibrateIron").click();$("status").textContent="First align the retail block: click its northwest corner, then southeast corner. Then click Place wash on Lot 1 again.";return}const b=ironBounds;const lat=b.n-(b.n-b.s)*.245,lon=b.w+(b.e-b.w)*.75;$("lat").value=lat.toFixed(7);$("lon").value=lon.toFixed(7);$("lot").value="1";$("w").value=Math.round((b.e-b.w)*.5*111320*Math.cos(lat*Math.PI/180)/.3048);$("d").value=Math.round((b.n-b.s)*.49*111320/.3048);$("rot").value=0;$("rotation").value=0;startLayout();flyToSite(true);$("status").textContent="Wash concept placed on historical Lot 1. Adjust rotation and position using the sidebar. Approximate boundaries and layout only."};
 function renderEntities(){if(!viewer)return;viewer.entities.removeAll();renderIron();if(!anchored())return;
 for(const f of features()){const p=f.properties,positions=f.geometry.coordinates[0].slice(0,-1).flat(),cl=Cesium.Color.fromCssColorString(colors[p.kind]||"#ddc78e");const options={name:p.name,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(positions),material:cl.withAlpha(p.kind==="parcel"?.2:.82),outline:true,outlineColor:Cesium.Color.WHITE}};
 if(p.height_ft>0){options.polygon.extrudedHeight=p.height_ft*.3048;options.polygon.height=0}viewer.entities.add(options)}}
