@@ -28,7 +28,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <script defer src="./cesium/Cesium.js"></script>
 </head>
 <body>
-<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.4</span></header>
+<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5.5</span></header>
 <main>
 <aside>
 <label for="lot">Historical parcel scenario</label>
@@ -45,7 +45,7 @@ button{cursor:pointer}button:hover{background:#324a52}button.on{background:#4565
 <div class="controls"><button id="turnL">↶ 15°</button><button id="turnR">↷ 15°</button><button id="nUp">↑</button><button id="nLeft">←</button><button id="nDown">↓</button><button id="nRight">→</button></div>
 <div class="small">Drag any colored module in the 2D plan. Arrow buttons nudge the building 5 feet.</div>
 <label>Iron Mountain · 2023 marketing layout</label>
-<label class="check"><input id="ironOverlay" type="checkbox" checked> Show six-lot overlay</label>
+<label class="check"><input id="ironOverlay" type="checkbox"> Show six-lot overlay</label>
 <div class="controls"><button id="calibrateIron">Align overlay on map</button><button id="clearIron">Clear alignment</button><button id="placeIron">Place wash at SE corner</button></div>
 <label for="ironOpacity">Overlay opacity</label><input id="ironOpacity" type="range" min="0" max="100" value="35">
 <div class="small">Align northwest and southeast corners of the entire six-lot retail block (north of Champion Drive, west of CR 17). Historical diagram, not legal boundaries.</div>
@@ -128,13 +128,14 @@ function features(){const w=val("w"),d=val("d"),all=[{id:"parcel",name:"Concept 
 return all.map(m=>{const ring=m.points.map(p=>coord(p[0],p[1]));ring.push(ring[0]);return {type:"Feature",properties:{name:m.name,kind:m.id,height_ft:m.h,conceptual:true},geometry:{type:"Polygon",coordinates:[ring]}}})}
 let ironBounds=null,ironPick=0,ironFirst=null;
 try{const b=JSON.parse(localStorage.getItem("cwa-iron-bounds")||"null");if(b&&[b.w,b.e,b.n,b.s].every(Number.isFinite)&&b.w<b.e&&b.s<b.n)ironBounds=b}catch(e){}
+$("ironOverlay").checked=!!ironBounds;
 const ironLots=[{n:6,a:1.72,b:[0,0,.46,.49]},{n:1,a:1.80,b:[.50,0,1,.49]},{n:5,a:1.01,b:[0,.51,.46,.76]},{n:2,a:.99,b:[.50,.51,1,.75]},{n:4,a:.72,b:[0,.76,.46,1]},{n:3,a:.83,b:[.50,.75,1,1]}];
 function renderIron(){if(!ironBounds||!$("ironOverlay").checked)return;const b=ironBounds,opacity=val("ironOpacity")/100,point=(x,y)=>[b.w+(b.e-b.w)*x,b.n-(b.n-b.s)*y];for(const l of ironLots){const [x,y,X,Y]=l.b,coords=[point(x,y),point(X,y),point(X,Y),point(x,Y)].flat(),center=point((x+X)/2,(y+Y)/2);
 viewer.entities.add({name:"Marketing lot "+l.n,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(coords),material:Cesium.Color.GOLD.withAlpha(opacity),outline:true,outlineColor:Cesium.Color.GOLD,height:.15},position:Cesium.Cartesian3.fromDegrees(...center,2),label:{text:"LOT "+l.n+"\n"+l.a.toFixed(2)+" ac",font:"bold 15px sans-serif",fillColor:Cesium.Color.WHITE,outlineColor:Cesium.Color.BLACK,outlineWidth:3,style:Cesium.LabelStyle.FILL_AND_OUTLINE,disableDepthTestDistance:Number.POSITIVE_INFINITY}})}}
-$("ironOverlay").onchange=()=>renderEntities();$("ironOpacity").oninput=()=>renderEntities();
+$("ironOverlay").onchange=async()=>{if($("ironOverlay").checked&&!ironBounds){await loadGlobe();$("calibrateIron").click()}else renderEntities()};$("ironOpacity").oninput=()=>renderEntities();
 $("calibrateIron").onclick=async()=>{await loadGlobe();if(!viewer)return;picking=false;ironPick=1;$("status").textContent="Alignment 1 of 2: click the NORTHWEST corner of the entire six-lot block."};
 $("clearIron").onclick=()=>{ironBounds=null;ironPick=0;try{localStorage.removeItem("cwa-iron-bounds")}catch(e){}renderEntities();$("status").textContent="Iron Mountain alignment cleared."};
-$("placeIron").onclick=async()=>{await loadGlobe();if(!viewer)return;if(!ironBounds){$("calibrateIron").click();return}const b=ironBounds,lat=b.s+(b.n-b.s)*.20,lon=b.e-(b.e-b.w)*.24;$("lat").value=lat.toFixed(7);$("lon").value=lon.toFixed(7);$("lot").value="0";$("w").value=220;$("d").value=198;$("rot").value=0;$("rotation").value=0;startLayout();const wash=modules.find(m=>m.id==="building");wash.x=val("w")-val("s")-wash.w/2;wash.y=val("d")-val("s")-wash.d/2;const food=modules.find(m=>m.id==="food"),dog=modules.find(m=>m.id==="dog"),vac=modules.find(m=>m.id==="vacuum"),queue=modules.find(m=>m.id==="queue");food.x=45;food.y=48;dog.x=45;dog.y=112;vac.x=145;vac.y=35;queue.x=155;queue.y=91;draw();flyToSite(true);$("status").textContent="Hypothetical one-acre southeast corner concept. May cross historical lot lines; not a verified parcel or circulation plan."};
+$("placeIron").onclick=async()=>{await loadGlobe();if(!viewer)return;if(!ironBounds){$("calibrateIron").click();return}$("ironOverlay").checked=true;const b=ironBounds,lat=b.s+(b.n-b.s)*.20,lon=b.e-(b.e-b.w)*.24;$("lat").value=lat.toFixed(7);$("lon").value=lon.toFixed(7);$("lot").value="0";$("w").value=220;$("d").value=198;$("rot").value=0;$("rotation").value=0;startLayout();const wash=modules.find(m=>m.id==="building");wash.x=val("w")-val("s")-wash.w/2;wash.y=val("d")-val("s")-wash.d/2;const food=modules.find(m=>m.id==="food"),dog=modules.find(m=>m.id==="dog"),vac=modules.find(m=>m.id==="vacuum"),queue=modules.find(m=>m.id==="queue");food.x=45;food.y=48;dog.x=45;dog.y=112;vac.x=145;vac.y=35;queue.x=155;queue.y=91;draw();flyToSite(true);$("status").textContent="Hypothetical one-acre southeast corner concept. May cross historical lot lines; not a verified parcel or circulation plan."};
 function renderEntities(){if(!viewer)return;viewer.entities.removeAll();renderIron();if(!anchored())return;
 for(const f of features()){const p=f.properties,positions=f.geometry.coordinates[0].slice(0,-1).flat(),cl=Cesium.Color.fromCssColorString(colors[p.kind]||"#ddc78e");const options={name:p.name,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(positions),material:cl.withAlpha(p.kind==="parcel"?.2:.82),outline:true,outlineColor:Cesium.Color.WHITE}};
 if(p.height_ft>0){options.polygon.extrudedHeight=p.height_ft*.3048;options.polygon.height=0}viewer.entities.add(options)}}
@@ -158,7 +159,7 @@ viewer.scene.renderError.addEventListener((scene,error)=>{$("status").textConten
 viewer.screenSpaceEventHandler.setInputAction(ev=>{if(!picking&&!ironPick)return;const c=viewer.camera.pickEllipsoid(ev.position,viewer.scene.globe.ellipsoid);if(!c)return;const p=Cesium.Cartographic.fromCartesian(c);
 if(ironPick){const q={lat:Cesium.Math.toDegrees(p.latitude),lon:Cesium.Math.toDegrees(p.longitude)};if(ironPick===1){ironFirst=q;ironPick=2;$("status").textContent="Alignment 2 of 2: click the SOUTHEAST corner of the six-lot block, at Champion Drive / CR 17.";return}if(q.lon<=ironFirst.lon||q.lat>=ironFirst.lat){$("status").textContent="Second corner must be southeast of the first. Try again.";return}ironBounds={w:ironFirst.lon,e:q.lon,n:ironFirst.lat,s:q.lat};ironPick=0;try{localStorage.setItem("cwa-iron-bounds",JSON.stringify(ironBounds))}catch(e){}$("ironOverlay").checked=true;renderEntities();$("status").textContent="Historical six-lot diagram aligned and saved locally. Boundaries are schematic, not surveyed.";return}
 $("lat").value=Cesium.Math.toDegrees(p.latitude).toFixed(7);$("lon").value=Cesium.Math.toDegrees(p.longitude).toFixed(7);picking=false;draw();flyToSite(true);$("status").textContent="Anchor selected. Shapes are conceptual until parcel geometry is imported."},Cesium.ScreenSpaceEventType.LEFT_CLICK);
-renderEntities();viewer.resize();flyToSite();$("status").textContent="Map loaded. Choose a saved site, then Pick location to place the concept. Presets locate the vicinity, not surveyed parcel centers.";
+renderEntities();viewer.resize();flyToSite();$("status").textContent=ironBounds?"Map loaded. Choose a saved site or place the wash.":"Map loaded. Click Align overlay on map to locate the six-lot block."
 }catch(e){$("status").textContent="Globe startup error: "+(e&&e.message?e.message:String(e));console.error(e);setPlanMode()}finally{loading=false}}
 function setPlanMode(){mode="two";$("two").classList.add("on");$("three").classList.remove("on");$("plan").style.display="block";$("globe").style.display="none"}
 $("two").onclick=setPlanMode;$("three").onclick=loadGlobe;
