@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carwasherator · Barnyard Bubbles Site Planner</title>
+<link rel="stylesheet" href="./cesium/Widgets/widgets.css">
+<style>
+:root{color-scheme:dark;--bg:#122128;--panel:#1d3037;--line:#49616b;--ink:#ecf2ee;--gold:#e6bf83;--dim:#b9cbc9}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,Arial;background:var(--bg);color:var(--ink)}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{color:var(--gold);font-size:22px;margin:0}.subtitle{color:var(--dim)}
+main{display:grid;grid-template-columns:310px minmax(0,1fr);min-height:calc(100vh - 70px)}
+aside{background:var(--panel);padding:16px;border-right:1px solid var(--line);overflow:auto}
+section{padding:14px;min-width:0}.controls{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+label{display:block;margin:12px 0 5px;font-size:12px;color:var(--dim)}
+input,select,button{font:inherit;color:var(--ink);background:#101e23;border:1px solid #5d747b;border-radius:5px;padding:8px}
+input[type=number],select{width:100%}input[type=range]{width:100%;padding:0;accent-color:var(--gold)}
+button{cursor:pointer}button:hover{background:#324a52}button.on{background:#45656b;border-color:#d2bf8e}
+.check{display:block;margin:8px 0;color:var(--ink)}.check input{vertical-align:middle;margin-right:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#plan,#globe{display:block;width:100%;height:min(72vh,760px);min-height:420px;border:1px solid var(--line);background:#24363b}
+#plan{touch-action:none}#globe{display:none}.stats{line-height:1.6;padding-top:7px}.small{font-size:12px;color:var(--dim);line-height:1.5}
+.status{padding:10px 12px;border:1px solid var(--line);background:#1c333b;border-radius:5px;margin:10px 0;font-size:13px}
+.footer{margin-top:12px;color:var(--dim);font-size:12px}
+@media(max-width:750px){main{grid-template-columns:1fr}aside{border:0;border-bottom:1px solid var(--line)}}
+</style>
+<script>window.CESIUM_BASE_URL = "./cesium/";</script>
+<script defer src="./cesium/Cesium.js"></script>
+</head>
+<body>
+<header><h1>🐓 Carwasherator</h1><span class="subtitle">Barnyard Bubbles · concept site planner v0.5</span></header>
+<main>
+<aside>
+<label for="lot">Historical parcel scenario</label>
+<select id="lot"><option value="1">Iron Mountain Lot 1 · 1.80 ac</option><option value="6">Iron Mountain Lot 6 · 1.72 ac</option><option value="0">Custom · 1.00 ac</option></select>
+<div class="grid2">
+<div><label for="w">Parcel width · ft</label><input id="w" type="number" min="100" max="1500" value="270"></div>
+<div><label for="d">Parcel depth · ft</label><input id="d" type="number" min="100" max="1500" value="290.76"></div>
+</div>
+<div class="grid2">
+<div><label for="s">Concept setback · ft</label><input id="s" type="number" min="0" max="60" value="15"></div>
+<div><label for="rot">Building bearing · °</label><input id="rot" type="number" min="0" max="359" value="0"></div>
+</div>
+<label for="rotation">Scooch the wash's orientation</label><input id="rotation" type="range" min="0" max="359" value="0">
+<div class="controls"><button id="turnL">↶ 15°</button><button id="turnR">↷ 15°</button><button id="nUp">↑</button><button id="nLeft">←</button><button id="nDown">↓</button><button id="nRight">→</button></div>
+<div class="small">Drag any colored module in the 2D plan. Arrow buttons nudge the building 5 feet.</div>
+<label>Optional site features</label>
+<label class="check"><input id="food" type="checkbox" checked> Food truck court</label>
+<label class="check"><input id="dog" type="checkbox" checked> Tiny fenced dog park</label>
+<label class="check"><input id="golf" type="checkbox"> Golf cart wash</label>
+<label for="lat">Map anchor latitude</label><input id="lat" type="number" step="any" placeholder="Use Pick location on globe">
+<label for="lon">Map anchor longitude</label><input id="lon" type="number" step="any" placeholder="Use Pick location on globe">
+<div class="controls" style="margin-top:14px"><button id="reset">Reset concept</button><button id="save">Export GeoJSON</button></div>
+<div class="stats" id="stats"></div>
+<div class="footer">Schematic layout only. Parcel rectangles, stacking, setbacks and utilities are not surveyed or engineering-approved. No real estate data or proprietary drawings are published here.</div>
+</aside>
+<section>
+<div class="controls">
+<button class="on" id="two">2D concept</button>
+<button id="three">3D aerial globe</button>
+<button id="fly">Find Windsor</button>
+<button id="pick">Pick location on globe</button>
+</div>
+<div id="status" class="status">Start with the 2D concept. Switch to 3D aerial, then click Pick location to align the concept with a real site.</div>
+<svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="Interactive conceptual car wash site plan"></svg>
+<div id="globe" aria-label="Cesium 3D aerial map"></div>
+<div class="footer">3D map uses open-source CesiumJS and an Esri aerial imagery service. The concept anchor is chosen by you; no parcel georeferencing is presumed. Internet required for imagery.</div>
+</section>
+</main>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id),val=id=>Number($(id).value),NS="http://www.w3.org/2000/svg";
+const colors={parcel:"#4a604f",building:"#ad7e56",queue:"#718b9b",vacuum:"#49879a",food:"#c49b57",dog:"#779c65",golf:"#8a76af",parking:"#7a838b"};
+let modules=[],drag=null,viewer=null,loading=false,picking=false,mode="two";
+function clamp(x,a,b){return Math.min(b,Math.max(a,x))}
+function startLayout(){let w=val("w"),d=val("d");modules=[
+{id:"building",name:"Car & Critter Wash",x:w*.49,y:d*.56,w:124,d:55,h:26},
+{id:"queue",name:"Auto stacking",x:w*.49+20,y:d*.56-70,w:58,d:85,h:0},
+{id:"vacuum",name:"Vacuum stations",x:w*.35,y:d*.84,w:100,d:30,h:0},
+{id:"food",name:"Food trucks",x:w*.18,y:d*.23,w:60,d:65,h:0},
+{id:"dog",name:"Dog park",x:w*.18,y:d*.48,w:50,d:46,h:0},
+{id:"golf",name:"Golf cart wash",x:w*.75,y:d*.78,w:25,d:36,h:0},
+{id:"parking",name:"Parking",x:w*.8,y:d*.22,w:65,d:42,h:0}
+];draw()}
+function enabled(m){return !["food","dog","golf"].includes(m.id)||$(m.id).checked}
+function active(){return modules.filter(enabled)}
+function boxPoints(m){let a=(m.id==="building"?val("rot"):0)*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a);return [[-m.w/2,-m.d/2],[m.w/2,-m.d/2],[m.w/2,m.d/2],[-m.w/2,m.d/2]].map(p=>[m.x+p[0]*cs-p[1]*sn,m.y+p[0]*sn+p[1]*cs])}
+function node(tag,attrs,parent){let e=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));(parent||$("plan")).append(e);return e}
+function draw(){const w=val("w"),d=val("d"),s=val("s");if(!(w>0&&d>0))return;
+const svg=$("plan");svg.replaceChildren();svg.setAttribute("viewBox",[-30,-28,w+65,d+65].join(" "));
+node("rect",{x:0,y:0,width:w,height:d,fill:"#405844",stroke:"#d8dfb8","stroke-width":2});
+node("rect",{x:s,y:s,width:Math.max(w-2*s,0),height:Math.max(d-2*s,0),fill:"none",stroke:"#f2d593","stroke-width":1.8,"stroke-dasharray":"7 6"});
+node("text",{x:w/2,y:d+19,fill:"#d6dadd","text-anchor":"middle","font-size":12}).textContent="Conceptual south edge · US 34 exposure";
+node("text",{x:w+16,y:d/2,fill:"#d6dadd","text-anchor":"middle","font-size":12,transform:"rotate(90 "+(w+16)+" "+(d/2)+")"}).textContent="CR 17 side →";
+let bad=0;
+for(const m of active()){if(boxPoints(m).some(p=>p[0]<s||p[1]<s||p[0]>w-s||p[1]>d-s))bad++;
+const g=node("g",{transform:"translate("+m.x+" "+m.y+") rotate("+(m.id==="building"?val("rot"):0)+")","data-id":m.id,style:"cursor:move"});
+node("rect",{x:-m.w/2,y:-m.d/2,width:m.w,height:m.d,rx:2,fill:colors[m.id],stroke:"#f6efe1","stroke-width":1},g);
+if(m.id==="building"){for(let i=0;i<6;i++)node("rect",{x:-54+i*17,y:8,width:12,height:19,fill:"#25363c",stroke:"#e5d5bd","stroke-width":.5},g);
+node("circle",{cx:52,cy:-10,r:8,fill:"#dcc39c",stroke:"#463828","stroke-width":1.5},g)}
+const t=node("text",{x:0,y:m.id==="building"?-9:0,"text-anchor":"middle","font-size":m.id==="building"?8:7,fill:"#fff","pointer-events":"none"},g);t.textContent=m.name;
+g.addEventListener("pointerdown",ev=>{ev.preventDefault();const p=pointer(ev);drag={m,dx:p.x-m.x,dy:p.y-m.y};svg.setPointerCapture(ev.pointerId)})}
+$("stats").innerHTML="<strong>"+(w*d/43560).toFixed(2)+" acres</strong> · "+Math.round(w*d).toLocaleString()+" sf<br>Wash 124 × 55 ft · six bays + silo concept<br>"+(bad?bad+" module(s) crossing conceptual setback":"Modules inside conceptual setback")+"<br>Rotation "+val("rot")+"°";
+if(viewer)renderEntities()}
+function pointer(ev){const svg=$("plan"),p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;let transform=svg.getScreenCTM();return transform?p.matrixTransform(transform.inverse()):{x:0,y:0}}
+$("plan").addEventListener("pointermove",ev=>{if(drag){const p=pointer(ev);drag.m.x=p.x-drag.dx;drag.m.y=p.y-drag.dy;draw()}});
+for(const event of ["pointerup","pointercancel","lostpointercapture"])$("plan").addEventListener(event,()=>drag=null);
+function rotate(n){const a=((Math.round(n)%360)+360)%360;$("rot").value=a;$("rotation").value=a;draw()}
+$("rot").addEventListener("input",()=>rotate(val("rot")));
+$("rotation").addEventListener("input",()=>rotate(val("rotation")));
+$("turnL").onclick=()=>rotate(val("rot")-15);$("turnR").onclick=()=>rotate(val("rot")+15);
+for(const [id,dx,dy] of [["nUp",0,-5],["nDown",0,5],["nLeft",-5,0],["nRight",5,0]])$(id).onclick=()=>{const b=modules[0];b.x+=dx;b.y+=dy;draw()};
+$("lot").onchange=()=>{const a={1:78504,6:74859,0:43560}[$("lot").value];$("w").value=$("lot").value==="0"?220:270;$("d").value=(a/val("w")).toFixed(2);startLayout()};
+for(const id of ["w","d","s","food","dog","golf"])$(id).addEventListener("input",()=>{if(id==="w"||id==="d")startLayout();else draw()});
+$("lat").addEventListener("change",draw);$("lon").addEventListener("change",draw);
+$("reset").onclick=startLayout;
+function anchored(){return $("lat").value!==""&&$("lon").value!==""&&Math.abs(val("lat"))<89&&Math.abs(val("lon"))<=180}
+function coord(x,y){const la=val("lat"),lo=val("lon"),dx=x-val("w")/2,dy=y-val("d")/2;return [lo+dx*.3048/(111320*Math.cos(la*Math.PI/180)),la-dy*.3048/111320]}
+function features(){const w=val("w"),d=val("d"),all=[{id:"parcel",name:"Concept parcel",h:0,points:[[0,0],[w,0],[w,d],[0,d]]},...active().map(m=>({id:m.id,name:m.name,h:m.h,points:boxPoints(m)}))];
+return all.map(m=>{const ring=m.points.map(p=>coord(p[0],p[1]));ring.push(ring[0]);return {type:"Feature",properties:{name:m.name,kind:m.id,height_ft:m.h,conceptual:true},geometry:{type:"Polygon",coordinates:[ring]}}})}
+function renderEntities(){if(!viewer)return;viewer.entities.removeAll();if(!anchored())return;
+for(const f of features()){const p=f.properties,positions=f.geometry.coordinates[0].slice(0,-1).flat(),cl=Cesium.Color.fromCssColorString(colors[p.kind]||"#ddc78e");const options={name:p.name,polygon:{hierarchy:Cesium.Cartesian3.fromDegreesArray(positions),material:cl.withAlpha(p.kind==="parcel"?.2:.82),outline:true,outlineColor:Cesium.Color.WHITE}};
+if(p.height_ft>0){options.polygon.extrudedHeight=p.height_ft*.3048;options.polygon.height=0}viewer.entities.add(options)}}
+function flyToSite(){if(!viewer)return;viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(anchored()?val("lon"):-104.87,anchored()?val("lat"):40.44,anchored()?550:14000),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0},duration:1.4})}
+async function loadGlobe(){mode="three";$("two").classList.remove("on");$("three").classList.add("on");$("plan").style.display="none";$("globe").style.display="block";
+if(viewer){viewer.resize();viewer.scene.requestRender();renderEntities();return}
+if(loading)return;loading=true;$("status").textContent="Starting Cesium…";
+try{if(!window.Cesium)throw Error("Cesium library not loaded. Check network and refresh.");
+viewer=new Cesium.Viewer("globe",{baseLayer:false,baseLayerPicker:false,geocoder:false,homeButton:false,animation:false,timeline:false,sceneModePicker:true,infoBox:false,selectionIndicator:false,terrainProvider:new Cesium.EllipsoidTerrainProvider()});
+const imagery=new Cesium.UrlTemplateImageryProvider({url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",maximumLevel:18,credit:"Esri World Imagery and contributors"});
+viewer.imageryLayers.addImageryProvider(imagery);
+viewer.scene.globe.baseColor=Cesium.Color.DARKSLATEGRAY;viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(-104.87,40.44,16000),orientation:{heading:0,pitch:-Cesium.Math.PI_OVER_TWO,roll:0}});
+viewer.scene.renderError.addEventListener((scene,error)=>{$("status").textContent="Cesium render error: "+(error.message||String(error))});
+viewer.screenSpaceEventHandler.setInputAction(ev=>{if(!picking)return;const c=viewer.camera.pickEllipsoid(ev.position,viewer.scene.globe.ellipsoid);if(!c)return;const p=Cesium.Cartographic.fromCartesian(c);
+$("lat").value=Cesium.Math.toDegrees(p.latitude).toFixed(7);$("lon").value=Cesium.Math.toDegrees(p.longitude).toFixed(7);picking=false;draw();flyToSite();$("status").textContent="Anchor selected. Shapes are conceptual until parcel geometry is imported."},Cesium.ScreenSpaceEventType.LEFT_CLICK);
+renderEntities();viewer.resize();flyToSite();$("status").textContent="Aerial globe loaded. Navigate near US 34 / County Road 17 and click Pick location to position the concept.";
+}catch(e){$("status").textContent="Globe startup error: "+(e&&e.message?e.message:String(e));console.error(e);setPlanMode()}finally{loading=false}}
+function setPlanMode(){mode="two";$("two").classList.add("on");$("three").classList.remove("on");$("plan").style.display="block";$("globe").style.display="none"}
+$("two").onclick=setPlanMode;$("three").onclick=loadGlobe;
+$("fly").onclick=async()=>{await loadGlobe();flyToSite()};
+$("pick").onclick=async()=>{await loadGlobe();if(viewer){picking=true;$("status").textContent="Click the center of your target parcel on the aerial globe."}};
+$("save").onclick=()=>{if(!anchored()){alert("First pick a location on the globe, or enter an anchor latitude and longitude.");return}
+const data=JSON.stringify({type:"FeatureCollection",features:features()},null,2),link=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type:"application/geo+json"}));link.href=url;link.download="carwasherator-concept.geojson";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+startLayout();
+})();
+</script>
+</body></html>
